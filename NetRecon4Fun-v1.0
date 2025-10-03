@@ -1,0 +1,127 @@
+import subprocess
+import re
+import sys
+
+BANNER = r""" 
+ ___   __    ______   _________  ______    ______   ______   ______   ___   __    __   __      ______   __  __   ___   __      
+/__/\ /__/\ /_____/\ /________/\/_____/\  /_____/\ /_____/\ /_____/\ /__/\ /__/\ /__/\/__/\   /_____/\ /_/\/_/\ /__/\ /__/\    
+\::\_\\  \ \\::::_\/_\__.::.__\/\:::_ \ \ \::::_\/_\:::__\/ \:::_ \ \\::\_\\  \ \\  \ \: \ \__\::::_\/_\:\ \:\ \\::\_\\  \ \   
+ \:. `-\  \ \\:\/___/\  \::\ \   \:(_) ) )_\:\/___/\\:\ \  __\:\ \ \ \\:. `-\  \ \\::\_\::\/_/\\:\/___/\\:\ \:\ \\:. `-\  \ \  
+  \:. _    \ \\::___\/_  \::\ \   \: __ `\ \\::___\/_\:\ \/_/\\:\ \ \ \\:. _    \ \\_:::   __\/ \:::._\/ \:\ \:\ \\:. _    \ \ 
+   \. \`-\  \ \\:\____/\  \::\ \   \ \ `\ \ \\:\____/\\:\_\ \ \\:\_\ \ \\. \`-\  \ \    \::\ \   \:\ \    \:\_\:\ \\. \`-\  \ \
+    \__\/ \__\/ \_____\/   \__\/    \_\/ \_\/ \_____\/ \_____\/ \_____\/ \__\/ \__\/     \__\/    \_\/     \_____\/ \__\/ \__\/"""
+print(BANNER)
+print("Warning!: DO NOT scan or test systems without explicit permission as this is against the law.")
+print("Processing implies you have this permission type Y/N")
+
+try:
+    perm = input(":").strip().upper()
+    if perm != "Y":
+        sys.exit(1)
+
+    ip = input("Please enter an ip address:").strip()
+    domain = input("Please enter a domain name:").strip()
+
+    regex = r"^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$"
+
+    if not re.fullmatch(regex, ip):
+        print("Invalid IP Address")
+        sys.exit(1)
+
+    if not domain:
+        print("Empty domain provided. Exiting.")
+        sys.exit(1)
+
+    scan = input("""Please enter a scan mode (type the number):
+[1] Aggressive scan - scan all ports
+[2] Stealth scan   - syn scan top 100 ports
+[3] Vulnerability scan - script scan top 100 ports
+Choice (1/2/3): """).strip()
+
+    if scan == "1":
+        nmap_cmd = ["nmap", "-p-", "-A", "-T3", ip]
+        filename = f"{ip}-aggressive-scan.txt"
+    elif scan == "2":
+        nmap_cmd = ["nmap", "-sS", "--top-ports", "100", ip]
+        filename = f"{ip}-stealth-scan.txt"
+    elif scan == "3":
+        nmap_cmd = ["nmap", "--script", "vuln", "--top-ports", "100", ip]
+        filename = f"{ip}-vulnerability-scan.txt"
+    else:
+        print("Invalid option — please use number 1, 2 or 3")
+        sys.exit(1)
+
+    print(f"Running: {' '.join(nmap_cmd)}")
+
+    try:
+        result = subprocess.run(nmap_cmd, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        print("Error: 'nmap' not found. Please install nmap and ensure it's on your PATH.")
+        sys.exit(1)
+    except Exception as e:
+        print("Unexpected error running nmap:", e)
+        sys.exit(1)
+
+    try:
+        with open(filename, "w", encoding="utf-8") as f:
+            f.write(result.stdout)
+        print(f"Saved output to: {filename}")
+    except Exception as e:
+        print("Failed to write output file:", e)
+        sys.exit(1)
+
+
+    # Print nmap stderr / returncode if problem
+    if result.returncode != 0:
+        print("\nnmap exited with non-zero code:", result.returncode)
+        if result.stderr:
+            print("stderr:")
+            print(result.stderr)
+
+    whois_cmd = ["whois", domain]
+    filename = f"{domain}-whois.txt"
+
+    print(f"Running: {' '.join(whois_cmd)}")
+
+    try:
+        whois_result = subprocess.run(whois_cmd, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        print("Error: 'whois' not found. Please install whois and ensure it's on your PATH.")
+        sys.exit(1)
+    except Exception as e:
+        print("Unexpected error running whois_cmd:", e)
+        sys.exit(1)
+
+    # Save output
+    try:
+        with open(filename, "w", encoding="utf-8") as f:
+            f.write(whois_result.stdout)
+        print(f"Saved output to: {filename}")
+    except Exception as e:
+        print("Failed to write output file:", e)
+        sys.exit(1)
+
+    if whois_result.returncode != 0:
+        print("\nwhois exited with non-zero code:", whois_result.returncode)
+        if whois_result.stderr:
+            print("stderr:")
+            print(whois_result.stderr)
+
+    dig = input("""Please enter a mode for dig (type the number):
+    [1] IPv4 Address Record
+    [2] IPv6 Address Record
+    [3] Mail Servers 
+    [4] Name Servers
+    [5] TXT Records
+    [6] Canonical Name (CNAME)
+    [7] Start of Authority (SOA)
+    [8] All available DNS records 
+    """)
+
+
+
+except KeyboardInterrupt:
+    # This catches Ctrl+C during input, during nmap.run, or while writing the file.
+    print("\nUser interrupted (Ctrl+C). Exiting gracefully.")
+    sys.exit(0)
+
